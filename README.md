@@ -7,8 +7,9 @@ remembers you between sessions.
 
 ![BT-7274 booting up in the terminal: system status, greeting and the command list](docs/terminal.svg)
 
-Built with [Gemini](https://ai.google.dev) (or a local model through
-[Ollama](https://ollama.com)) as the brain, [Piper](https://github.com/OHF-Voice/piper1-gpl)
+Built with [Gemini](https://ai.google.dev), [Claude Code](https://claude.com/claude-code) on
+your own Claude subscription, or a local model through [Ollama](https://ollama.com) as the
+brain, [Piper](https://github.com/OHF-Voice/piper1-gpl)
 for BT's voice, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for listening, and
 [FastAPI](https://fastapi.tiangolo.com) for the browser interface.
 
@@ -19,6 +20,9 @@ for BT's voice, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for 
 - **Browser interface** — `uv run bt-web` opens a black screen with BT's glowing blue optic
   in the centre. Click it, talk, and he answers. It runs on your own machine, with the
   same brain, tools and memory as the terminal.
+- **Activity log** — when BT uses a tool in the browser, his eye slides aside and a panel
+  shows each step live: the commands he runs, files he reads, searches, and whether each
+  one worked.
 - **Push-to-talk** — press Enter on an empty line, speak, press Enter again. Speech is
   transcribed locally; only the text is sent to the model.
 - **Tools** — weather, timers he announces out loud, a status report on your battery, CPU,
@@ -27,6 +31,9 @@ for BT's voice, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for 
   conversation are kept between sessions, so he picks up where you left off.
 - **Interrupting** — press Enter or send a new message and he stops mid-sentence.
 - **Radio effect** — `/radio` runs his voice through a comms filter.
+- **Claude Code mode** — run BT on Claude through your own Claude subscription instead of an
+  API key, with any model you like. He can then also run commands, read and edit files and
+  search the web on your computer.
 - **Offline mode** — swap Gemini for a local model through Ollama.
 
 ## Tech Stack
@@ -42,6 +49,7 @@ for BT's voice, [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for 
 - **piper-tts** — runs the BT-7274 voice model (ONNX) in-process
 - **faster-whisper** — local speech recognition for push-to-talk
 - **google-genai** — Gemini streaming and function calling
+- **claude-agent-sdk** — runs Claude Code in the background for the Claude backend
 - **sounddevice** — audio playback and microphone input
 - **rich** — the terminal interface
 - **FastAPI** and **uvicorn** — the local server behind the browser interface
@@ -132,8 +140,9 @@ Mic access works on `localhost` without https.
 
 | Flag | What it does |
 | --- | --- |
+| `--backend claude` | Use Claude through Claude Code, on your own subscription |
 | `--backend ollama` | Use a local model through Ollama instead of Gemini |
-| `--model NAME` | Pick a model, e.g. `gemini-3.5-flash-lite` or `llama3.2` |
+| `--model NAME` | Pick a model, e.g. `gemini-3.5-flash-lite`, `sonnet` or `llama3.2` |
 | `--text-only` | Don't load BT's voice |
 | `--voice-only` | Speak replies without printing them |
 | `--radio` | Start with the radio effect on |
@@ -142,6 +151,35 @@ Mic access works on `localhost` without https.
 | `--fast` | Skip the boot and shutdown animation |
 
 Every setting can also live in `.env` — see [`.env.example`](.env.example).
+
+### Running on Claude Code
+
+If you have [Claude Code](https://claude.com/claude-code) and a Claude subscription, BT can
+run on that instead of a Gemini key. Sign in once with `claude`, then:
+
+```bash
+uv sync --extra claude
+uv run bt --backend claude                 # or --model opus, sonnet, haiku
+```
+
+Set `BT_BACKEND=claude` in `.env` to make it the default, for the browser interface too.
+Leave out `--model` and BT uses whatever model you picked in Claude Code with `/model`.
+
+BT then has Claude Code's tools as well as his own. Out of the box he can read files and
+search the web freely, but anything that changes your machine — shell commands, editing
+files — is refused, since there's nobody to click "allow" while he's talking. Give him
+more room in `.env`:
+
+| `BT_CLAUDE_PERMISSIONS` | What BT may do |
+| --- | --- |
+| `default` | Read and search; everything else is refused |
+| `acceptEdits` | Also edit files in his working folder |
+| `auto` | Act freely, with Claude Code's safety checks blocking risky actions |
+| `bypassPermissions` | Anything, no questions asked — only on a machine you don't mind him breaking |
+
+He works from your home folder; set `BT_CLAUDE_CWD` to point him somewhere else.
+
+> 🔑 This uses your own Claude Code sign-in and counts against your own plan's usage limits.
 
 ### Running offline
 
@@ -160,7 +198,8 @@ Models without tool support still chat fine; BT just can't use his tools with th
   stop listening.
 - **Interrupting needs Enter.** BT stops when you press Enter or send a message, not on
   your first keystroke, because the terminal only hands over a line once it's submitted.
-- **No web search.** Beyond the weather, he can't look things up online.
+- **No web search on Gemini or Ollama.** Beyond the weather, he can only look things up
+  online on the Claude backend.
 - **Opening apps is macOS-only**, and uses the app's name as macOS knows it.
 - **Weather is metric** — °C and km/h.
 - **The free Gemini tier is tight.** Limits are per model: `gemini-2.5-flash` allowed only
@@ -173,6 +212,10 @@ Models without tool support still chat fine; BT just can't use his tools with th
 - **Memory is a plain JSON file** at `~/.bt7274/memory.json`. `/forget` wipes it, and
   `--no-memory` skips it entirely.
 - **The voice is English only.**
+- **Claude Code is slower to answer** than Gemini Flash — a couple of seconds before he
+  speaks, more when he's busy running tools. Pick `--model haiku` for snappier replies.
+- **The Claude backend can't transcribe speech itself**, so the browser interface needs
+  local Whisper (`--extra listen`) for voice with it.
 
 ## How it works
 
@@ -184,12 +227,19 @@ generated. Interrupting him just drops whatever is still queued.
 
 Tool calls happen mid-reply: the model asks for a tool, BT runs it and hands the result
 back, and the reply carries on. Each tool is a plain Python function with a JSON schema,
-which Gemini and Ollama both understand, so the two backends share one set of tools.
+which Gemini and Ollama both understand, so the backends share one set of tools.
+
+The Claude backend works differently: the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)
+starts Claude Code in the background, signed in the way the `claude` command is. BT's tools
+are handed to it as an in-process MCP server, next to Claude Code's own. One session lives
+for as long as BT does, so Claude Code keeps the conversation; BT just streams the text and
+speaks it. It starts with none of your own Claude Code settings, hooks or plugins.
 
 The browser interface reuses all of that. The page records 16 kHz audio and stops on its
 own after a pause, then posts it to the local server. The server transcribes it, streams
 BT's reply sentence by sentence, renders each sentence with Piper and sends the audio back
-as it goes, so he starts talking before the reply is finished. Timers are announced by the
+as it goes, so he starts talking before the reply is finished. Every tool step is
+streamed too, as it starts and as it finishes, and the page draws them in the activity log. Timers are announced by the
 page; links and apps open on the desktop.
 
 Only exchanges that succeed are saved. An API error mid-reply is shown to you, but never
@@ -199,7 +249,7 @@ fed back to the model as something BT said.
 src/bt7274/
   __main__.py     CLI flags and startup
   config.py       settings from .env, BT's persona
-  brain.py        Gemini and Ollama backends — streaming replies and tool calls
+  brain.py        Gemini, Ollama and Claude Code backends — streaming replies and tools
   tools.py        weather, timers, system status, links, apps, remember
   memory.py       pilot data in ~/.bt7274/memory.json
   speech.py       markdown cleanup and sentence splitting
@@ -214,7 +264,7 @@ tests/
 ```
 
 To give BT a new tool, write a function in `tools.py` that returns a dict and register it
-in `build_toolbox()` with a JSON schema for its arguments. Both backends pick it up.
+in `build_toolbox()` with a JSON schema for its arguments. Every backend picks it up.
 
 ## Development
 
@@ -228,9 +278,10 @@ The tests never call a real API or play audio, so they run without a key or spea
 ## Status
 
 **Done** — BT's voice with sentence-by-sentence streaming, push-to-talk, tools, memory
-between sessions, the radio effect, both Gemini and Ollama backends, and a browser interface.
+between sessions, the radio effect, Gemini, Claude Code and Ollama backends, and a browser
+interface.
 
-**Next** — web search, and a wake word so push-to-talk can go hands-free.
+**Next** — web search on Gemini, and a wake word so push-to-talk can go hands-free.
 
 ## Credits
 

@@ -20,6 +20,9 @@ dependencies = [
 listen = ["faster-whisper>=1.1"]
 # The browser interface (`uv run bt-web`), served from your own computer.
 web = ["fastapi>=0.115", "uvicorn>=0.30", "python-multipart>=0.0.9"]
+claude = [
+    "claude-agent-sdk>=0.2",
+]
 
 [project.scripts]
 bt = "bt7274.__main__:main"

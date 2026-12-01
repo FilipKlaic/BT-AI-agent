@@ -14,6 +14,7 @@ browser are refused, so a web page can't drive BT or replace the API key.
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import os
@@ -29,10 +30,10 @@ from urllib.parse import urlsplit
 import httpx
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .brain import Brain, GeminiBrain, SetupError, create_brain
+from .brain import Activity, Brain, GeminiBrain, SetupError, create_brain
 from .config import PROJECT_ROOT, Settings
 from .effects import radio_filter
 from .listen import SAMPLE_RATE, create_ears
@@ -248,6 +249,10 @@ class Station:
                     return
             splitter = SentenceSplitter()
             for chunk in brain.reply(text):
+                if isinstance(chunk, Activity):
+                    yield line(chunk.as_event())
+                    yield from flush_events()
+                    continue
                 for sentence in splitter.feed(chunk):
                     yield line({"type": "say", "text": sentence} | self.audio(sentence, radio))
                 yield from flush_events()
@@ -263,6 +268,28 @@ class Station:
             self.memory.forget_everything()
             if self.brain is not None:
                 self.brain.forget()
+
+
+def versioned_page() -> str:
+    """
+    index.html with a content hash on its script and styles. A browser that cached an
+    older app.js (Firefox keeps those across a normal reload) has to fetch the new one,
+    so an update is never half-loaded: new page, old script.
+    """
+    html = (STATIC_DIR / "index.html").read_text()
+    for name in ("app.js", "style.css"):
+        version = hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]
+        html = html.replace(f'"{name}"', f'"{name}?v={version}"')
+    return html
+
+
+class FreshStaticFiles(StaticFiles):
+    """The page, always checked for a newer version, so an update shows on the next reload."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_app(station: Station) -> FastAPI:
@@ -327,7 +354,12 @@ def create_app(station: Station) -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    def page() -> HTMLResponse:
+        return HTMLResponse(versioned_page(), headers={"Cache-Control": "no-cache"})
+
+    app.mount("/", FreshStaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
 
 

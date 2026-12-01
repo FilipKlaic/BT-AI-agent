@@ -20,6 +20,9 @@ const setupDialog = $("setup");
 const setupForm = $("setup-form");
 const setupKey = $("setup-key");
 const setupError = $("setup-error");
+const activityPanel = $("activity");
+const activityList = $("activity-list");
+const activityState = $("activity-state");
 
 const STATUS = {
   off: "BT-7274 · Offline",
@@ -180,6 +183,71 @@ function hush() {
   playhead = 0;
 }
 
+// --- activity log: BT's tool steps, beside the eye ----------------------------------
+
+const steps = new Map(); // step id -> its <li>
+
+function showActivity(open) {
+  document.body.classList.toggle("has-activity", open);
+  activityPanel.inert = !open;
+  activityPanel.setAttribute("aria-hidden", String(!open));
+}
+
+function closeActivity() {
+  showActivity(false);
+  if (activityPanel.contains(document.activeElement)) eye.focus({ preventScroll: true });
+}
+
+// A new order starts a new log; the panel only opens once BT actually does something.
+function resetActivity() {
+  steps.clear();
+  activityList.replaceChildren();
+  closeActivity();
+}
+
+function updateActivityState(working) {
+  const count = steps.size;
+  activityState.classList.toggle("is-working", working);
+  activityState.textContent = working
+    ? "Working"
+    : `Complete · ${count} step${count === 1 ? "" : "s"}`;
+}
+
+function trackStep(event) {
+  let item = steps.get(event.id);
+  if (!item) {
+    item = document.createElement("li");
+    item.className = "step";
+    const light = Object.assign(document.createElement("span"), { className: "step-light" });
+    const body = document.createElement("div");
+    body.append(
+      Object.assign(document.createElement("p"), { className: "step-title" }),
+      Object.assign(document.createElement("p"), { className: "step-detail" }),
+    );
+    item.append(light, body);
+    steps.set(event.id, item);
+    activityList.append(item);
+  }
+  item.dataset.status = event.status;
+  if (event.title) item.querySelector(".step-title").textContent = event.title;
+  if (event.detail) item.querySelector(".step-detail").textContent = event.detail;
+
+  updateActivityState(true);
+  showActivity(true);
+  activityList.scrollTo({ top: activityList.scrollHeight, behavior: "smooth" });
+}
+
+// The reply is over: anything still marked running was cut off.
+function finishActivity() {
+  if (!steps.size) return;
+  for (const item of steps.values()) {
+    if (item.dataset.status === "running") item.dataset.status = "stopped";
+  }
+  updateActivityState(false);
+}
+
+$("activity-close").addEventListener("click", closeActivity);
+
 // --- talking to the server -----------------------------------------------------------
 
 let request = null; // AbortController for the reply being streamed
@@ -229,6 +297,9 @@ function handle(event) {
     case "timer":
       armTimer(event);
       break;
+    case "activity":
+      trackStep(event);
+      break;
     case "error":
       if (playing.size) showCaption(event.message, { append: true, error: true });
       else fail(event.message);
@@ -249,6 +320,7 @@ async function errorMessage(response) {
 async function transmit({ recording, text }) {
   interrupt();
   clearScreen();
+  resetActivity();
   if (text) showHeard(text);
   setState("thinking");
 
@@ -281,6 +353,7 @@ async function transmit({ recording, text }) {
       streaming = false;
       settleIfQuiet();
     }
+    finishActivity();
   }
 }
 
@@ -551,6 +624,7 @@ document.addEventListener("keydown", (event) => {
       interrupt();
       setState("idle");
     } else if (document.activeElement === typeInput) typeInput.blur();
+    else if (document.body.classList.contains("has-activity")) closeActivity();
     return;
   }
 

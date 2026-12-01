@@ -284,8 +284,16 @@ def test_set_timer_becomes_a_timer_event_with_audio(tmp_path):
 
     got = events(make_client(station).post("/api/talk", data={"text": "90s tea timer"}))
 
-    assert [e["type"] for e in got] == ["timer", "say", "done"]
-    timer = got[0]
+    assert [e["type"] for e in got] == ["activity", "activity", "timer", "say", "done"]
+    assert got[0] | {"detail": ""} == {
+        "type": "activity",
+        "id": "t1",
+        "status": "running",
+        "title": "Setting timer",
+        "detail": "",
+    }
+    assert (got[0]["detail"], got[1]["status"]) == ("tea", "done")
+    timer = got[2]
     assert (timer["seconds"], timer["label"]) == (90, "tea")
     assert timer["text"] == "Pilot, your tea is complete."
     assert timer["audio"] and timer["rate"] == 22050
@@ -480,3 +488,16 @@ def test_memory_can_be_read_and_forgotten(tmp_path):
 def test_non_wav_upload_is_a_400_through_read_wav():
     with pytest.raises(web.HTTPException, match="WAV"):
         read_wav(b"definitely not audio")
+
+
+def test_page_files_are_revalidated_so_updates_show(tmp_path):
+    client = make_client(make_station(tmp_path, FakeGemini()))
+    for path in ("/", "/app.js", "/style.css"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+def test_page_pins_script_and_styles_to_their_current_version(tmp_path):
+    client = make_client(make_station(tmp_path, FakeGemini()))
+    page = client.get("/").text
+    assert 'src="app.js?v=' in page and 'href="style.css?v=' in page
+    assert client.get("/index.html").text == page

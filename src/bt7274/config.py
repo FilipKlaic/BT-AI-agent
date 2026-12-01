@@ -20,6 +20,8 @@ DEFAULT_MODELS = {
     # off, sometimes made up tool results; 3.5-flash-lite calls tools reliably and is faster.
     "gemini": "gemini-3.5-flash-lite",
     "ollama": "llama3.2",
+    # Empty means whatever model you picked in Claude Code (/model); or e.g. sonnet, opus.
+    "claude": "",
 }
 
 
@@ -45,6 +47,18 @@ PERSONA = make_persona(
     "and remembering facts about the Pilot"
 )
 
+# With the Claude Code backend BT can also work on the Pilot's computer.
+CLAUDE_PERSONA = make_persona(
+    "the time, weather, system status, timers, opening links and apps, remembering facts "
+    "about the Pilot, and Claude Code's tools for running commands, reading and editing "
+    "files and searching the web on the Pilot's computer",
+    "When the Pilot asks you to do something, do it with your tools, then report the "
+    "outcome in a sentence or two: never read out code, file contents or command output. "
+    "Ask the Pilot before anything destructive or hard to undo. If a tool is refused for "
+    "lack of permission, say so plainly: nobody can approve it mid-conversation, so tell "
+    "the Pilot it needs a higher BT_CLAUDE_PERMISSIONS setting in BT's .env file.",
+)
+
 
 def _env_path(name: str, default: Path) -> Path:
     value = os.getenv(name)
@@ -64,6 +78,9 @@ class Settings:
     whisper_model: str = "base.en"
     data_dir: Path = field(default_factory=lambda: Path.home() / ".bt7274")
     history_turns: int = 10
+    # Claude Code backend: how freely BT may act, and the folder he works from.
+    claude_permissions: str = "default"
+    claude_cwd: Path = field(default_factory=Path.home)
 
     def __post_init__(self):
         if not self.model:
@@ -80,4 +97,6 @@ class Settings:
             whisper_model=os.getenv("BT_WHISPER_MODEL", "base.en"),
             data_dir=_env_path("BT_DATA_DIR", Path.home() / ".bt7274"),
             history_turns=int(os.getenv("BT_HISTORY_TURNS", "10")),
+            claude_permissions=os.getenv("BT_CLAUDE_PERMISSIONS", "default"),
+            claude_cwd=_env_path("BT_CLAUDE_CWD", Path.home()),
         )

@@ -95,6 +95,8 @@ class Terminal:
         received = False
         try:
             for chunk in self.brain.reply(text):
+                if not isinstance(chunk, str):
+                    continue  # tool steps are shown in the browser; here BT just answers
                 received = True
                 if show_text:
                     self.console.out(chunk, end="", highlight=False)

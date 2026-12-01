@@ -39,6 +39,18 @@
     <p class="hud hint" id="hint">Tap the eye to talk</p>
   </main>
 
+  <!-- Slides in beside the eye while BT works: every command, file and search, live. -->
+  <aside class="activity" id="activity" aria-label="What BT is doing" aria-hidden="true" inert>
+    <header class="activity-head">
+      <p class="hud">Activity log</p>
+      <p class="activity-state" id="activity-state"></p>
+      <button type="button" id="activity-close" aria-label="Close activity log">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <ol class="steps" id="activity-list" aria-live="polite"></ol>
+  </aside>
+
   <form class="type-form" id="type-form" autocomplete="off" hidden>
     <input id="type-input" type="text" maxlength="2000" enterkeyhint="send"
            placeholder="Message BT" aria-label="Message BT">

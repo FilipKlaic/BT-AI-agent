@@ -4,7 +4,7 @@ import httpx
 import pytest
 from google.genai import types
 
-from bt7274.brain import GeminiBrain, OllamaBrain, SetupError, create_brain
+from bt7274.brain import Activity, GeminiBrain, OllamaBrain, SetupError, create_brain
 from bt7274.config import PERSONA, Settings, make_persona
 from bt7274.memory import Exchange, Memory
 from bt7274.tools import Tool, Toolbox
@@ -90,7 +90,12 @@ def test_gemini_runs_tools_and_sends_results_back():
     )
     brain = gemini(client, toolbox=echo_toolbox(calls))
 
-    assert "".join(brain.reply("What is protocol 3?")) == "Protocol 3: protect the Pilot."
+    out = list(brain.reply("What is protocol 3?"))
+    assert "".join(c for c in out if isinstance(c, str)) == "Protocol 3: protect the Pilot."
+    assert [c for c in out if isinstance(c, Activity)] == [
+        Activity("c1", "running", "Lookup", "3"),
+        Activity("c1", "done"),
+    ]
     assert calls == ["3"]
     follow_up = client.requests[1]["contents"]
     response = follow_up[-1].parts[0].function_response
@@ -193,7 +198,12 @@ def test_ollama_streams_and_runs_tools():
 
     memory = Memory.load(None)
     brain = ollama(handler, memory, echo_toolbox(calls))
-    assert list(brain.reply("Protocol 3?")) == ["Protect ", "the Pilot."]
+    assert list(brain.reply("Protocol 3?")) == [
+        Activity("0-0", "running", "Lookup", "3"),
+        Activity("0-0", "done"),
+        "Protect ",
+        "the Pilot.",
+    ]
     assert calls == ["3"]
     tool_message = requests[1]["messages"][-1]
     assert tool_message == {
@@ -237,3 +247,17 @@ def test_missing_api_key_explains_what_to_do():
         create_brain(Settings(gemini_api_key=None), Memory.load(None), Toolbox([]))
     with pytest.raises(SetupError, match="Unknown backend"):
         create_brain(Settings(backend="skynet"), Memory.load(None), Toolbox([]))
+
+
+def test_describe_tool_reads_like_a_log_entry():
+    from pathlib import Path
+
+    from bt7274.brain import describe_tool
+
+    home = str(Path.home())
+    step = describe_tool("x", "Read", {"file_path": f"{home}/notes.txt"})
+    assert (step.title, step.detail) == ("Reading file", "~/notes.txt")
+    assert describe_tool("y", "mcp__bt__get_weather", {"location": "Zagreb"}).title == (
+        "Checking weather"
+    )
+    assert len(describe_tool("z", "Bash", {"command": "x" * 500}).detail) == 240
