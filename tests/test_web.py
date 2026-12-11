@@ -101,6 +101,8 @@ def test_serves_page_and_status(tmp_path):
     assert client.get("/").status_code == 200
     assert client.get("/api/status").json() == {
         "setup_needed": False,
+        "backend": "gemini",
+        "permissions": "default",
         "brain": "Gemini " + station.settings.model.removeprefix("models/"),
         "voice": True,
         "ears": "gemini",
@@ -501,3 +503,40 @@ def test_page_pins_script_and_styles_to_their_current_version(tmp_path):
     page = client.get("/").text
     assert 'src="app.js?v=' in page and 'href="style.css?v=' in page
     assert client.get("/index.html").text == page
+
+
+# --- permissions (Claude backend) --------------------------------------------------------
+
+
+def claude_station(tmp_path, monkeypatch):
+    from bt7274.brain import ClaudeCodeBrain
+
+    monkeypatch.setattr(ClaudeCodeBrain, "_warm_up", lambda self: None)  # no real Claude Code
+    settings = Settings(backend="claude", data_dir=tmp_path, claude_cwd=tmp_path)
+    return Station(settings, Memory.load(None), env_path=tmp_path / ".env")
+
+
+def test_permissions_can_be_changed_from_the_page(tmp_path, monkeypatch):
+    station = claude_station(tmp_path, monkeypatch)
+    (tmp_path / ".env").write_text("BT_BACKEND=claude\nBT_CLAUDE_PERMISSIONS=default\n")
+    client = make_client(station)
+
+    assert client.get("/api/status").json()["permissions"] == "default"
+    response = client.post("/api/permissions", data={"mode": "auto"})
+
+    assert response.json() == {"ok": True, "permissions": "auto"}
+    assert station.brain.permission_mode == "auto"
+    assert client.get("/api/status").json()["permissions"] == "auto"
+    assert (tmp_path / ".env").read_text() == "BT_BACKEND=claude\nBT_CLAUDE_PERMISSIONS=auto\n"
+
+
+def test_unknown_permission_levels_are_refused(tmp_path, monkeypatch):
+    client = make_client(claude_station(tmp_path, monkeypatch))
+    response = client.post("/api/permissions", data={"mode": "everything"})
+    assert response.status_code == 400
+
+
+def test_permissions_only_apply_to_claude(tmp_path):
+    client = make_client(make_station(tmp_path, FakeGemini()))
+    response = client.post("/api/permissions", data={"mode": "auto"})
+    assert response.status_code == 400

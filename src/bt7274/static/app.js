@@ -689,6 +689,43 @@ function renderMemory(memory) {
   $("forget").disabled = !memory;
 }
 
+// --- what BT may do (Claude backend only) ----------------------------------------------
+
+const perms = $("perms");
+const permError = $("perm-error");
+
+function renderPermissions() {
+  const claude = status?.backend === "claude";
+  perms.hidden = !claude;
+  $("change-key").hidden = status?.backend !== "gemini"; // only Gemini needs a key
+  if (!claude) return;
+  for (const input of perms.querySelectorAll("input")) input.checked = input.value === status.permissions;
+}
+
+perms.addEventListener("change", async (event) => {
+  const mode = event.target.value;
+  if (
+    mode === "bypassPermissions" &&
+    !confirm("Let BT do anything on this computer with no safety checks? A misheard order could delete files.")
+  ) {
+    return renderPermissions(); // back to the level he had
+  }
+  permError.hidden = true;
+  perms.disabled = true;
+  try {
+    const form = new FormData();
+    form.append("mode", mode);
+    await fetchJson("api/permissions", { method: "POST", body: form });
+    status.permissions = mode;
+  } catch (error) {
+    permError.textContent = error.message;
+    permError.hidden = false;
+  } finally {
+    perms.disabled = false;
+    renderPermissions();
+  }
+});
+
 function applySettings() {
   document.body.classList.toggle("no-subtitles", !settings.subtitles);
   store.set("bt.settings", settings);
@@ -698,11 +735,14 @@ async function openMenu() {
   $("opt-radio").checked = settings.radio;
   $("opt-subtitles").checked = settings.subtitles;
   $("menu-brain").textContent = describeStatus();
+  permError.hidden = true;
+  renderPermissions();
   renderMemory(null);
   menu.showModal();
   try {
     const [memory] = await Promise.all([fetchJson("api/memory"), refreshStatus().catch(() => {})]);
     $("menu-brain").textContent = describeStatus();
+    renderPermissions();
     renderMemory(memory);
   } catch {
     $("exchanges").textContent = "Couldn't read BT's memory.";

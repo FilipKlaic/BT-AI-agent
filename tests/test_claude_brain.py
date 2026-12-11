@@ -46,6 +46,7 @@ class FakeClaude:
         self.queries = []
         self.interrupted = threading.Event()
         self.disconnected = False
+        self.permission_modes = []
         FakeClaude.instances.append(self)
 
     async def connect(self):
@@ -67,6 +68,9 @@ class FakeClaude:
 
     async def disconnect(self):
         self.disconnected = True
+
+    async def set_permission_mode(self, mode):
+        self.permission_modes.append(mode)
 
 
 def make_brain(*replies, memory=None, toolbox=None):
@@ -199,3 +203,20 @@ def test_create_brain_builds_the_claude_backend(tmp_path, monkeypatch):
 def test_unknown_backend_lists_claude():
     with pytest.raises(SetupError, match="claude"):
         create_brain(Settings(backend="nope"), Memory.load(None), Toolbox([]))
+
+
+def test_permissions_change_inside_the_running_session():
+    brain = make_brain([result()], [result()])
+    list(brain.reply("one"))
+    brain.set_permissions("auto")
+    list(brain.reply("two"))
+
+    (session,) = FakeClaude.instances  # same session, so BT keeps the conversation
+    assert session.permission_modes == ["auto"]
+    assert brain.permission_mode == "auto"
+
+
+def test_unknown_permission_mode_is_refused():
+    brain = make_brain()
+    with pytest.raises(ValueError):
+        brain.set_permissions("everything")

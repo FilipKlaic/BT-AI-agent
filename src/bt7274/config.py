@@ -56,8 +56,13 @@ CLAUDE_PERSONA = make_persona(
     "outcome in a sentence or two: never read out code, file contents or command output. "
     "Ask the Pilot before anything destructive or hard to undo. If a tool is refused for "
     "lack of permission, say so plainly: nobody can approve it mid-conversation, so tell "
-    "the Pilot it needs a higher BT_CLAUDE_PERMISSIONS setting in BT's .env file.",
+    "the Pilot to give you more room under 'What BT may do' in the browser menu, or with "
+    "BT_CLAUDE_PERMISSIONS in BT's .env file.",
 )
+
+
+# How freely BT may act on the Claude Code backend, from most to least careful.
+PERMISSION_MODES = ("default", "acceptEdits", "auto", "bypassPermissions")
 
 
 def _env_path(name: str, default: Path) -> Path:

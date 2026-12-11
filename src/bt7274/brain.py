@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from .config import CLAUDE_PERSONA, PERSONA, Settings
+from .config import CLAUDE_PERSONA, PERMISSION_MODES, PERSONA, Settings
 from .memory import Memory
 from .tools import Toolbox
 
@@ -542,6 +542,23 @@ class ClaudeCodeBrain(Brain):
         client, self._client = self._client, None
         if client is not None:
             asyncio.run_coroutine_threadsafe(close(client), self._loop)
+
+    def set_permissions(self, mode: str):
+        """Change how freely BT may act, keeping the conversation going."""
+        if mode not in PERMISSION_MODES:
+            raise ValueError(f"Unknown permission mode: {mode}")
+        self.permission_mode = mode
+
+        async def apply():
+            if self._client is not None:
+                await self._client.set_permission_mode(mode)
+
+        try:
+            asyncio.run_coroutine_threadsafe(apply(), self._loop).result(timeout=10)
+        except Exception:
+            # Couldn't change it in place: start a fresh session, which uses the new mode.
+            self._reset()
+            self._warm_up()
 
     def forget(self):
         self._reset()

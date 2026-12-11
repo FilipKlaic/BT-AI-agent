@@ -33,8 +33,8 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .brain import Activity, Brain, GeminiBrain, SetupError, create_brain
-from .config import PROJECT_ROOT, Settings
+from .brain import Activity, Brain, ClaudeCodeBrain, GeminiBrain, SetupError, create_brain
+from .config import PERMISSION_MODES, PROJECT_ROOT, Settings
 from .effects import radio_filter
 from .listen import SAMPLE_RATE, create_ears
 from .memory import Memory
@@ -92,18 +92,22 @@ def read_wav(data: bytes) -> np.ndarray:
     return samples
 
 
-def save_api_key(env_path: Path, key: str):
-    """Write GEMINI_API_KEY into .env, keeping every other line as it was."""
+def save_env(env_path: Path, name: str, value: str):
+    """Write one setting into .env, keeping every other line as it was."""
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    entry = f"GEMINI_API_KEY={key}"
+    entry = f"{name}={value}"
     for index, existing in enumerate(lines):
-        if re.match(r"\s*GEMINI_API_KEY\s*=", existing):
+        if re.match(rf"\s*{name}\s*=", existing):
             lines[index] = entry
             break
     else:
         lines.append(entry)
     env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     env_path.chmod(0o600)
+
+
+def save_api_key(env_path: Path, key: str):
+    save_env(env_path, "GEMINI_API_KEY", key)
 
 
 def describe_error(error: Exception) -> str:
@@ -188,6 +192,19 @@ class Station:
         os.environ["GEMINI_API_KEY"] = key
         self._client = None
         self.brain = self._make_brain()
+
+    def set_permissions(self, mode: str):
+        """Change how freely BT may act on the Claude backend, now and after a restart."""
+        if not self._busy.acquire(timeout=15):
+            raise HTTPException(409, "Still processing the last order, Pilot. Try again shortly.")
+        try:
+            if isinstance(self.brain, ClaudeCodeBrain):
+                self.brain.set_permissions(mode)
+            self.settings.claude_permissions = mode
+            save_env(self.env_path, "BT_CLAUDE_PERMISSIONS", mode)
+            os.environ["BT_CLAUDE_PERMISSIONS"] = mode
+        finally:
+            self._busy.release()
 
     def _start_timer(self, seconds: int, label: str):
         # Timers are announced by the page, so they ring wherever the Pilot is looking.
@@ -310,6 +327,8 @@ def create_app(station: Station) -> FastAPI:
     def status() -> dict[str, Any]:
         return {
             "setup_needed": station.setup_needed,
+            "backend": station.settings.backend,
+            "permissions": station.settings.claude_permissions,
             "brain": station.brain.label if station.brain else None,
             "voice": station.voice is not None,
             "ears": "whisper" if station.ears is not None else "gemini",
@@ -326,6 +345,15 @@ def create_app(station: Station) -> FastAPI:
             raise HTTPException(400, "BT is running on Ollama; no API key needed.")
         station.set_api_key(key)
         return {"ok": True, "brain": station.brain.label if station.brain else None}
+
+    @app.post("/api/permissions")
+    def permissions(mode: Annotated[str, Form()]) -> dict[str, Any]:
+        if station.settings.backend != "claude":
+            raise HTTPException(400, "Permissions only apply to the Claude Code backend.")
+        if mode not in PERMISSION_MODES:
+            raise HTTPException(400, f"Unknown permission level: {mode}")
+        station.set_permissions(mode)
+        return {"ok": True, "permissions": mode}
 
     @app.get("/api/memory")
     def memory() -> dict[str, Any]:

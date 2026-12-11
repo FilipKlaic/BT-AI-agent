@@ -84,6 +84,28 @@
         <span>Subtitles</span>
         <input type="checkbox" id="opt-subtitles">
       </label>
+      <fieldset class="perms" id="perms" hidden>
+        <legend>What BT may do</legend>
+        <label class="choice">
+          <input type="radio" name="perm" value="default">
+          <span><b>Look only</b><small>Read files and search the web</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="perm" value="acceptEdits">
+          <span><b>Edit files</b><small>Also change files in his working folder</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="perm" value="auto">
+          <span><b>Act, with safety checks</b><small>Run commands; risky actions are blocked</small></span>
+        </label>
+        <label class="choice">
+          <input type="radio" name="perm" value="bypassPermissions">
+          <span><b>Anything</b><small>No checks at all, so only if you trust every order</small></span>
+        </label>
+        <p class="error" id="perm-error" role="alert" hidden></p>
+        <p class="sheet-sub" id="perm-note">Applies straight away and is saved in <code>.env</code>.</p>
+      </fieldset>
+
       <button type="button" class="row-action" id="change-key">
         <span>Change API key</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>

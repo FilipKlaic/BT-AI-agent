@@ -132,7 +132,7 @@ tea"*, *"Status report"*, *"Open Spotify"*, *"Call me Cooper, and remember that.
 | Click the eye / `Space` while he talks | Cut him off and start listening again |
 | `Escape` | Cancel listening or stop BT |
 | Text box | Type instead — shown by default on wide screens, a button elsewhere |
-| Menu | Radio effect, subtitles, what BT remembers, forget everything, change API key |
+| Menu | Radio effect, subtitles, what BT may do (Claude), what he remembers, forget everything, API key (Gemini) |
 
 Mic access works on `localhost` without https.
 
@@ -168,7 +168,8 @@ Leave out `--model` and BT uses whatever model you picked in Claude Code with `/
 BT then has Claude Code's tools as well as his own. Out of the box he can read files and
 search the web freely, but anything that changes your machine — shell commands, editing
 files — is refused, since there's nobody to click "allow" while he's talking. Give him
-more room in `.env`:
+more room under **What BT may do** in the browser menu — it applies straight away, mid
+conversation, and is saved to `.env` — or set it in `.env` yourself:
 
 | `BT_CLAUDE_PERMISSIONS` | What BT may do |
 | --- | --- |
